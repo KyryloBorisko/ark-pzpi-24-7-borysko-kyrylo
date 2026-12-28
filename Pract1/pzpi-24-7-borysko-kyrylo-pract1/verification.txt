@@ -1,0 +1,44 @@
+go version go1.23.2 linux/amd64
+?   	pract1/after	[no test files]
+?   	pract1/before	[no test files]
+?   	pract1/cmd/demo	[no test files]
+=== RUN   TestParseQuantity
+=== RUN   TestParseQuantity/valid
+=== RUN   TestParseQuantity/minimum
+=== RUN   TestParseQuantity/maximum
+=== RUN   TestParseQuantity/zero
+=== RUN   TestParseQuantity/negative
+=== RUN   TestParseQuantity/too_large
+=== RUN   TestParseQuantity/text
+--- PASS: TestParseQuantity (0.00s)
+    --- PASS: TestParseQuantity/valid (0.00s)
+    --- PASS: TestParseQuantity/minimum (0.00s)
+    --- PASS: TestParseQuantity/maximum (0.00s)
+    --- PASS: TestParseQuantity/zero (0.00s)
+    --- PASS: TestParseQuantity/negative (0.00s)
+    --- PASS: TestParseQuantity/too_large (0.00s)
+    --- PASS: TestParseQuantity/text (0.00s)
+=== RUN   TestTotalPrice
+=== RUN   TestTotalPrice/valid
+=== RUN   TestTotalPrice/free
+=== RUN   TestTotalPrice/maximum
+=== RUN   TestTotalPrice/negative_price
+=== RUN   TestTotalPrice/too_expensive
+=== RUN   TestTotalPrice/zero_quantity
+=== RUN   TestTotalPrice/too_many
+=== RUN   TestTotalPrice/both_invalid
+--- PASS: TestTotalPrice (0.00s)
+    --- PASS: TestTotalPrice/valid (0.00s)
+    --- PASS: TestTotalPrice/free (0.00s)
+    --- PASS: TestTotalPrice/maximum (0.00s)
+    --- PASS: TestTotalPrice/negative_price (0.00s)
+    --- PASS: TestTotalPrice/too_expensive (0.00s)
+    --- PASS: TestTotalPrice/zero_quantity (0.00s)
+    --- PASS: TestTotalPrice/too_many (0.00s)
+    --- PASS: TestTotalPrice/both_invalid (0.00s)
+PASS
+ok  	pract1	0.002s
+before: 3750 cents
+after:  3750 cents
+invalid quantity: quantity must be an integer from 1 to 1000
+Formatting check (after, cmd, test):
