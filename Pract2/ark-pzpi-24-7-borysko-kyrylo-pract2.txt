@@ -1,0 +1,181 @@
+Міністерство освіти і науки України
+Харківський національний університет радіоелектроніки
+Кафедра програмної інженерії
+ЗВІТ
+до практичного заняття № 2
+з дисципліни «Аналіз та рефакторинг коду програмного забезпечення»
+на тему: «Методи рефакторингу програмного коду»
+Виконав: студент групи ПЗПІ-24-7
+Бориско Кирило
+Перевірив: ст. викл. Сокорчук І. П.
+Харків 2026
+
+1 МЕТА
+
+Дослідити три методи рефакторингу за каталогом Мартіна Фаулера та застосувати їх до фрагментів власного проєкту мовою Python. Перевірити збереження поведінки коду за допомогою автоматичних тестів.
+
+2 ХІД РОБОТИ
+
+2.1 Вибір методів та вихідного коду
+
+Рефакторинг — зміна внутрішньої структури програмного забезпечення без зміни його спостережуваної поведінки [1]. Для практичного заняття обрано Extract Class, Replace Method with Method Object і Replace Constructor with Factory Method. Назви відповідають першому виданню книги Фаулера; у другому виданні два останні методи мають оновлені назви [2].
+
+Використано фрагменти власного проєкту «Програмна система для моніторингу пасовищ та водопостачання тварин за даними польових станцій» [3]. Вихідний код зафіксовано за комітом b2fd63866c3ef691aec4ff310382d8916b105042. Для локального запуску вибрані методи ізольовано від БД; у support.py розміщено тестові замінники репозиторіїв, кодека курсора та параметрів. Вони не є повною реалізацією сервера. Робочий проєкт не змінено.
+
+Повні приклади зберігаються у Pract2/pzpi-24-7-borysko-kyrylo-pract2. У лістингах нижче показано скорочені фрагменти; позначка «...» означає пропущений код.
+
+2.2 Extract Class (виділення класу)
+
+У Task2, файл src/pasture_db/services.py, клас QueryService одночасно обробляє запити до репозиторію та формує контекст і позиції курсорної пагінації. Методи context, resolve та next_cursor утворюють окрему групу обов’язків. Виділення класу дозволяє відокремити її від доступу до даних [1].
+
+До (фрагмент):
+class QueryService:
+    def context(self, kind):
+        return {"kind": kind, "user": str(self.user_id),
+                "farm": str(self.access.farm_id)
+                if self.access else None}
+    def resolve(self, kind, params, query_keys, filters):
+        base = self.context(kind)
+        ...
+    def next_cursor(self, context, position):
+        return self.cursors.encode(context, position)
+
+Після (фрагмент):
+class CursorPagination:
+    def __init__(self, cursors):
+        self.cursors = cursors
+    def resolve(self, base, params, query_keys, filters):
+        ...
+
+class QueryService:
+    def resolve(self, kind, params, query_keys, filters):
+        return self.pagination.resolve(
+            self.context(kind), params, query_keys, filters)
+
+Клас CursorPagination містить логіку курсорів; QueryService делегує йому операції, зберігаючи інтерфейс виклику. Властивість cursors збережено для сумісності. Контекст, фільтри та позиція не змінюються. Перевірено п’ять сценаріїв, зокрема зайві параметри при курсорі та невідповідний контекст. Кодек у тесті лише імітує інтерфейс; справжній JWT не перевірявся.
+
+2.3 Replace Method with Method Object
+
+У Task3, файл src/pasture_lab3/planning/calculations.py, функція score_object розраховує пріоритет огляду об’єкта. Вона накопичує причини, дії, базові бали та підтверджені тенденції, після чого формує підсумковий словник. Значна кількість спільних локальних змінних ускладнює поділ функції [1].
+
+До (фрагмент):
+def score_object(sources, issues, parameters):
+    reasons, actions, candidates, adverse = [], set(), [], []
+    for metric, source in sorted(sources.items()):
+        ...
+    base = max(candidates, default=0)
+    trend = parameters.trend_bonus if adverse else 0
+    issue = parameters.issue_bonus if issues else 0
+    ...
+    score = min(100, max(0, base + trend + issue))
+
+Після (фрагмент):
+class ScoreCalculation:
+    def __init__(self, sources, issues, parameters):
+        self.sources = sources
+        self.issues = issues
+        self.parameters = parameters
+        self.reasons = []
+        self.actions = set()
+        self.candidates = []
+        self.adverse = []
+    def calculate(self):
+        for metric, source in sorted(self.sources.items()):
+            self.collect(metric, source)
+        return self.result()
+
+def score_object(sources, issues, parameters):
+    return ScoreCalculation(sources, issues, parameters).calculate()
+
+Стан розрахунку перенесено в поля об’єкта. collect накопичує дані, result формує результат. Формула, порядок обходу, межі та причини залишаються незмінними. Одинадцять тестів перевіряють увесь словник результату та помилку некоректного WARNING. Новий об’єкт створюється для кожного виклику.
+
+2.4 Replace Constructor with Factory Method
+
+У Task2, файл src/pasture_db/services.py, метод IdentityService.device знаходить станцію за дайджестом токена та створює DeviceIdentity. Сервіс залежить від порядку полів конструктора. Метод створення з назвою from_station виражає джерело даних і переносить знання про поля станції в клас ідентичності [1].
+
+До (фрагмент):
+@dataclass(frozen=True)
+class DeviceIdentity:
+    station_id: UUID
+    farm_id: UUID
+    digest: str
+
+# IdentityService.device():
+return DeviceIdentity(station.id, station.farm_id, digest)
+
+Після (фрагмент):
+@dataclass(frozen=True)
+class DeviceIdentity:
+    station_id: UUID
+    farm_id: UUID
+    digest: str
+
+    @classmethod
+    def from_station(cls, station, digest):
+        return cls(station.id, station.farm_id, digest)
+
+# IdentityService.device():
+return DeviceIdentity.from_station(station, digest)
+
+Фабричний метод викликає той самий конструктор і повертає незмінний об’єкт з тими самими полями. Перевірка токена, пошук станції та помилки не перенесені й не послаблені. Три тести перевіряють правильну станцію, невідому станцію та некоректний токен. Використано синтетичний токен, не реальні облікові дані. Прямий конструктор залишено доступним, як це звично для Python.
+
+2.5 Перевірка результатів
+
+Для перевірки використано стандартну бібліотеку unittest [4]. У каталозі прикладів виконано команди:
+
+python demo.py
+python -m unittest -v
+
+Демонстрація показала однакові фільтри та позицію для Extract Class. За умов попередження про рівень води, підтвердженої несприятливої тенденції та однієї проблеми отримано базовий бал 60, бонус тенденції 15 і бонус проблеми 20. Підсумок дорівнює 95, пріоритет CRITICAL у двох версіях. Створені об’єкти DeviceIdentity мають однакові значення полів.
+
+1. Extract Class
+filters: {'metric': 'water'} position: None
+filters: {'metric': 'water'} position: None
+2. Replace Method with Method Object
+score: 95 priority: CRITICAL
+score: 95 priority: CRITICAL
+3. Replace Constructor with Factory Method
+same identity: True
+
+Ran 19 tests
+OK
+
+Усі 19 тестів пройдено: 5 для Extract Class, 11 для Replace Method with Method Object та 3 для Replace Constructor with Factory Method. Перевірено також обмеження балів до 100, відсутні дані, непідтверджені тенденції та помилки. Результат підтверджує еквівалентність на перевірених сценаріях, але не доводить її для всіх даних і не замінює інтеграційні тести БД та HTTP.
+
+ВИСНОВКИ
+
+У ході практичного заняття застосовано три методи рефакторингу до фрагментів власного проєкту. Виділення класу відокремило роботу з курсорами, об’єкт методу розділив складний розрахунок, а фабричний метод зробив створення об’єкта більш виразним. Автоматичні тести підтвердили збереження поведінки на обраних сценаріях.
+
+ДОДАТОК А
+
+Посилання на відеозапис доповіді «Методи рефакторингу програмного коду».
+
+YouTube: [ВСТАВИТИ ПОСИЛАННЯ ПІСЛЯ ЗАПИСУ ВІДЕО].
+
+ДОДАТОК Б
+
+Слайди презентації
+
+Рисунок Б.1 – Методи рефакторингу програмного коду (зображення у PDF)
+
+Рисунок Б.2 – Мета та вихідний проєкт (зображення у PDF)
+
+Рисунок Б.3 – Extract Class: проблема (зображення у PDF)
+
+Рисунок Б.4 – Extract Class: до та після (зображення у PDF)
+
+Рисунок Б.5 – Extract Class: результат (зображення у PDF)
+
+Рисунок Б.6 – Replace Method with Method Object (зображення у PDF)
+
+Рисунок Б.7 – Об’єкт розрахунку: до та після (зображення у PDF)
+
+Рисунок Б.8 – Replace Constructor with Factory Method (зображення у PDF)
+
+Рисунок Б.9 – Фабричний метод: до та після (зображення у PDF)
+
+Рисунок Б.10 – Перевірка збереження поведінки (зображення у PDF)
+
+Рисунок Б.11 – Висновки (зображення у PDF)
+
+Рисунок Б.12 – Використані джерела (зображення у PDF)
